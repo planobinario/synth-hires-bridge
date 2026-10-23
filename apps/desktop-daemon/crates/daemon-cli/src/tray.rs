@@ -21,6 +21,13 @@ pub fn build_tray(
     ui_cmd_tx: tokio::sync::mpsc::Sender<crate::UiCmd>,
 ) -> Result<(TrayHandle, tokio::sync::oneshot::Receiver<()>)> {
     let (quit_tx, quit_rx) = oneshot::channel();
+
+    #[cfg(target_os = "linux")]
+    {
+        tracing::warn!("Tray disabled on Linux until main-thread pump is implemented; continuing in windowed mode");
+        let handle = TrayHandle { _tray: None };
+        return Ok((handle, quit_rx));
+    }
     let icon = load_icon();
 
     let menu = Menu::new();
