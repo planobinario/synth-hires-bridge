@@ -108,6 +108,24 @@ enum Tab {
 
 // ─── App state ───────────────────────────────────────────────────────────────
 
+
+pub fn open_browser_url(url: &str) {
+    tracing::info!("Abriendo URL en navegador: {url}");
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd").args(["/C", "start", url]).spawn();
+    }
+    let _ = open::that_detached(url);
+}
+
 pub struct BridgeApp {
     status_rx: watch::Receiver<String>,
     tasks_rx: watch::Receiver<Vec<TaskState>>,
@@ -119,6 +137,8 @@ pub struct BridgeApp {
     current_tab: Tab,
     show_unpair_confirm: bool,
     show_quit_confirm: bool,
+    show_bg_confirm: bool,
+    dashboard_url: String,
     dark_mode: bool,
     chat_store: std::sync::Arc<ChatStore>,
     convs: Vec<StoredConversation>,
@@ -145,6 +165,7 @@ impl BridgeApp {
         chat_store: std::sync::Arc<ChatStore>,
         consent: std::sync::Arc<ConsentBroker>,
         ws_health: std::sync::Arc<daemon_core::WsHealth>,
+        dashboard_url: String,
     ) -> Self {
         Self {
             status_rx,
@@ -157,6 +178,8 @@ impl BridgeApp {
             current_tab: Tab::Overview,
             show_unpair_confirm: false,
             show_quit_confirm: false,
+            show_bg_confirm: false,
+            dashboard_url,
             dark_mode: true,
             chat_store,
             convs: Vec::new(),
@@ -321,6 +344,14 @@ impl BridgeApp {
             style.spacing.item_spacing = egui::vec2(10.0, 10.0);
             style.spacing.button_padding = egui::vec2(12.0, 7.0);
         });
+    }
+
+    pub fn open_dashboard(&self, ctx: &egui::Context) {
+        ctx.open_url(egui::OpenUrl {
+            url: self.dashboard_url.clone(),
+            new_tab: true,
+        });
+        open_browser_url(&self.dashboard_url);
     }
 
     fn palette(&self) -> Palette {
@@ -695,17 +726,17 @@ impl BridgeApp {
                     ui.add_space(6.0);
                     ui.separator();
                     ui.add_space(6.0);
-                    let dash = button(ui, &BtnStyle { padding: egui::vec2(12.0, 7.0), ..BtnStyle::quiet("Abrir dashboard", p) });
+                    let dash = button(ui, &BtnStyle { padding: egui::vec2(12.0, 7.0), ..BtnStyle::quiet("Abrir en navegador", p) });
                     if dash.clicked() {
-                        let _ = self.ui_cmd_tx.try_send(UiCmd::OpenDashboard);
+                        self.open_dashboard(ctx);
                     }
-                    let min = button(ui, &BtnStyle { padding: egui::vec2(12.0, 7.0), ..BtnStyle::quiet("Minimizar a la bandeja", p) });
+                    let min = button(ui, &BtnStyle { padding: egui::vec2(12.0, 7.0), ..BtnStyle::quiet("Minimizar ventana", p) });
                     if min.clicked() {
-                        if !self.has_seen_bg_notice {
-                            crate::tray::show_background_notice();
-                            self.has_seen_bg_notice = true;
-                        }
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    }
+                    let bg = button(ui, &BtnStyle { padding: egui::vec2(12.0, 7.0), ..BtnStyle::quiet("Ocultar a 2º plano", p) });
+                    if bg.clicked() {
+                        self.show_bg_confirm = true;
                     }
                 });
             });
@@ -898,16 +929,14 @@ impl BridgeApp {
 
         // Quick actions
         ui.horizontal(|ui| {
-            if button(ui, &BtnStyle::primary("Abrir dashboard", p)).clicked() {
-                let _ = self.ui_cmd_tx.try_send(UiCmd::OpenDashboard);
+            if button(ui, &BtnStyle::primary("Abrir en navegador", p)).clicked() {
+                self.open_dashboard(ui.ctx());
             }
-            if button(ui, &BtnStyle::ghost("Minimizar a la bandeja", p)).clicked() {
-                if !self.has_seen_bg_notice {
-                    crate::tray::show_background_notice();
-                    self.has_seen_bg_notice = true;
-                }
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            if button(ui, &BtnStyle::ghost("Minimizar ventana", p)).clicked() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
+            if button(ui, &BtnStyle::ghost("Modo segundo plano", p)).clicked() {
+                self.show_bg_confirm = true;
             }
         });
 
@@ -1370,14 +1399,10 @@ impl eframe::App for BridgeApp {
         }
         ctx.request_repaint_after(Duration::from_millis(150));
 
-        // Intercept native close to minimize instead
+        // Intercept native close to minimize to dock/taskbar instead of invisible hiding
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            if !self.has_seen_bg_notice {
-                crate::tray::show_background_notice();
-                self.has_seen_bg_notice = true;
-            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
 
         self.apply_theme(ctx);
@@ -1409,6 +1434,38 @@ impl eframe::App for BridgeApp {
                         if button(ui, &BtnStyle::danger("Desvincular", p)).clicked() {
                             let _ = self.ui_cmd_tx.try_send(UiCmd::Unpair);
                             self.show_unpair_confirm = false;
+                        }
+                    });
+                });
+            });
+        }
+
+        if self.show_bg_confirm {
+            show_modal(ctx, "bg-modal", 440.0, |ui, p| {
+                ui.label(
+                    egui::RichText::new("Pasar a segundo plano (Modo Daemon)")
+                        .size(16.0)
+                        .strong()
+                        .color(p.text),
+                );
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(
+                        "La ventana gráfica se ocultará, pero el Bridge seguirá ejecutándose en segundo plano (puerto 7333) atendiendo las conexiones del agente.\n\nPara reabrir esta interfaz en cualquier momento, ejecuta en tu terminal:\n  synth-hires-bridge open\no ábrela desde el lanzador de aplicaciones de tu escritorio.",
+                    )
+                    .size(13.0)
+                    .color(p.text_dim),
+                );
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    if button(ui, &BtnStyle::ghost("Cancelar", p)).clicked() {
+                        self.show_bg_confirm = false;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button(ui, &BtnStyle::primary("Ocultar ahora", p)).clicked() {
+                            self.show_bg_confirm = false;
+                            crate::tray::show_background_notice();
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                         }
                     });
                 });

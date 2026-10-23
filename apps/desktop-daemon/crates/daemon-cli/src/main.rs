@@ -398,6 +398,12 @@ fn main() -> Result<()> {
         ..Default::default()
     };
 
+    let web_url = if let Ok(val) = std::env::var("SYNTHHIRES_WEB_URL") {
+        val
+    } else {
+        derive_dashboard_url(&cli.backend_url, &config_dir)
+    };
+
     eframe::run_native(
         "synthhires-bridge",
         native_options,
@@ -412,6 +418,7 @@ fn main() -> Result<()> {
                 chat_store.clone(),
                 consent_broker_ui,
                 ws_health.clone(),
+                web_url.clone(),
             );
             let mut w_ctx = ui_ctx.blocking_write();
             *w_ctx = Some(cc.egui_ctx.clone());
@@ -421,6 +428,23 @@ fn main() -> Result<()> {
     .map_err(|e| DaemonError::Io(std::io::Error::other(e.to_string())))?;
 
     Ok(())
+}
+
+
+fn derive_dashboard_url(cli_backend: &Option<String>, config_dir: &std::path::Path) -> String {
+    let saved_state = ConfigState::load(config_dir);
+    let backend = cli_backend.clone().or(saved_state.backend_url);
+    if let Some(b) = backend {
+        if b.contains("localhost") || b.contains("127.0.0.1") {
+            "http://localhost:4321/space/connections".to_string()
+        } else {
+            let base = b.replace("wss://", "https://").replace("ws://", "http://");
+            let host = base.split('/').take(3).collect::<Vec<_>>().join("/");
+            format!("{host}/space/connections")
+        }
+    } else {
+        "https://synthhires.com/space/connections".to_string()
+    }
 }
 
 async fn background_daemon_task(
@@ -441,8 +465,11 @@ async fn background_daemon_task(
 
     let local_port = cli.local_port.unwrap_or(7333);
 
-    let web_url = std::env::var("SYNTHHIRES_WEB_URL")
-        .unwrap_or_else(|_| "http://localhost:4321/space/runtimes".to_string());
+    let web_url = if let Ok(val) = std::env::var("SYNTHHIRES_WEB_URL") {
+        val
+    } else {
+        derive_dashboard_url(&cli.backend_url, &config_dir)
+    };
 
     let last_poll = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
@@ -621,7 +648,7 @@ async fn background_daemon_task(
                         tracing::info!("Dispositivo desvinculado con éxito.");
                     }
                     UiCmd::OpenDashboard => {
-                        let _ = open::that(&web_url_cmd);
+                        ui::open_browser_url(&web_url_cmd);
                     }
                 }
             }

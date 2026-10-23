@@ -131,8 +131,8 @@ pub fn show_background_notice() {
     use notify_rust::Notification;
     let _ = Notification::new()
         .summary("SynthHires Bridge")
-        .body("Sigue activo en segundo plano. Haz clic en el icono de la bandeja para verlo o cerrarlo.")
-        .icon("dialog-information")
+        .body("Sigue activo en segundo plano (puerto 7333). Para reabrirlo: ejecuta 'synth-hires-bridge open' o ábrelo desde el menú de aplicaciones.")
+        .icon("synth-hires-bridge")
         .show();
 }
 
