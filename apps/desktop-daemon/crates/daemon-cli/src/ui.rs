@@ -575,6 +575,15 @@ fn fmt_relative(epoch_ms: u64, now_ms: u64) -> String {
 
 // ─── Modal scaffolding (scrim + centered card) ───────────────────────────────
 
+
+pub(crate) fn exit_bridge() -> ! {
+    #[cfg(unix)]
+    {
+        let _ = std::fs::remove_file(crate::ipc_socket_path());
+    }
+    std::process::exit(0);
+}
+
 fn show_modal(ctx: &egui::Context, id: &str, width: f32, body: impl FnOnce(&mut egui::Ui, &Palette)) {
     // Scrim
     egui::Area::new(egui::Id::new(format!("{id}-scrim")))
@@ -716,7 +725,7 @@ impl BridgeApp {
                     let mut quit_style = BtnStyle::danger_ghost("Salir del Bridge", p);
                     quit_style.size = 13.0;
                     if button(ui, &quit_style).clicked() {
-                        self.show_quit_confirm = true;
+                        exit_bridge();
                     }
                     let mut unpair_style = BtnStyle::danger_ghost("Desvincular dispositivo", p);
                     unpair_style.padding = egui::vec2(12.0, 7.0);
@@ -1399,10 +1408,9 @@ impl eframe::App for BridgeApp {
         }
         ctx.request_repaint_after(Duration::from_millis(150));
 
-        // Intercept native close to minimize to dock/taskbar instead of invisible hiding
+        // Close button (X on window title bar or Alt+F4) cleanly exits the bridge
         if ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            exit_bridge();
         }
 
         self.apply_theme(ctx);
@@ -1495,7 +1503,7 @@ impl eframe::App for BridgeApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if button(ui, &BtnStyle::danger("Cerrar", p)).clicked() {
-                            std::process::exit(0);
+                            exit_bridge();
                         }
                     });
                 });

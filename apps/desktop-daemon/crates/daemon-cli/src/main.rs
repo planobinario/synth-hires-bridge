@@ -141,7 +141,7 @@ fn config_dir_of(cli: &Cli) -> PathBuf {
 /// bind-squat window — where another local UID could grab the name
 /// between our `remove_file` and `bind` and capture `synthhires://pair`
 /// codes — down to the user's own runtime dir.
-fn ipc_socket_path() -> String {
+pub(crate) fn ipc_socket_path() -> String {
     if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
         if !dir.trim().is_empty() {
             return format!("{}/synthhires-bridge-ipc.sock", dir.trim_end_matches('/'));
@@ -432,8 +432,11 @@ fn main() -> Result<()> {
 
 
 fn derive_dashboard_url(cli_backend: &Option<String>, config_dir: &std::path::Path) -> String {
-    let saved_state = ConfigState::load(config_dir);
-    let backend = cli_backend.clone().or(saved_state.backend_url);
+    let saved_backend = std::fs::read(config_dir.join("state.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<DaemonState>(&raw).ok())
+        .and_then(|s| s.backend_url);
+    let backend = cli_backend.clone().or(saved_backend);
     if let Some(b) = backend {
         if b.contains("localhost") || b.contains("127.0.0.1") {
             "http://localhost:4321/space/connections".to_string()
