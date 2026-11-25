@@ -13,6 +13,21 @@ pub struct TrayHandle {
     _tray: Option<tray_icon::TrayIcon>,
 }
 
+#[cfg(target_os = "linux")]
+pub fn build_tray(
+    _state: Arc<RwLock<DaemonState>>,
+    _config_dir: std::path::PathBuf,
+    _port: u16,
+    _ui_ctx: Arc<RwLock<Option<eframe::egui::Context>>>,
+    _ui_cmd_tx: tokio::sync::mpsc::Sender<crate::UiCmd>,
+) -> Result<(TrayHandle, tokio::sync::oneshot::Receiver<()>)> {
+    let (_quit_tx, quit_rx) = oneshot::channel();
+    tracing::warn!("Tray disabled on Linux until main-thread pump is implemented; continuing in windowed mode");
+    let handle = TrayHandle { _tray: None };
+    Ok((handle, quit_rx))
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn build_tray(
     _state: Arc<RwLock<DaemonState>>,
     _config_dir: std::path::PathBuf,
@@ -124,8 +139,8 @@ pub fn show_background_notice() {
     use notify_rust::Notification;
     let _ = Notification::new()
         .summary("SynthHires Bridge")
-        .body("Sigue activo en segundo plano. Haz clic en el icono de la bandeja para verlo o cerrarlo.")
-        .icon("dialog-information")
+        .body("Sigue activo en segundo plano (puerto 7333). Para reabrirlo: ejecuta 'synth-hires-bridge open' o ábrelo desde el menú de aplicaciones.")
+        .icon("synth-hires-bridge")
         .show();
 }
 

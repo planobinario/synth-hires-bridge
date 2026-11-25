@@ -20,7 +20,7 @@
  * Usage:
  *   UPDATE_SIGNING_KEY="$(...PEM...)" node scripts/sign-manifest.mjs \
  *     --version 0.1.22 --tag v0.1.22 --assets release_assets \
- *     --repo planobinario/synthhires-bridge \
+ *     --repo planobinario/synth-hires-bridge \
  *     --out release-manifest-0.1.22.json [--check]
  */
 import { createHash, sign, verify, createPrivateKey, createPublicKey } from "node:crypto";
@@ -55,11 +55,11 @@ const CHECK = has("check");
 // matches on `entry.target`. Collapsing both triples into a single key
 // silently dropped x86_64 macs from auto-update (second write wins).
 const MANIFEST_ASSETS = [
-  ["synthhires-bridge-linux-x64", "x86_64-unknown-linux-gnu"],
-  ["synthhires-bridge-linux-arm64", "aarch64-unknown-linux-gnu"],
-  ["synthhires-bridge-macos", "x86_64-apple-darwin", "synthhires-bridge-macos-x64"],
-  ["synthhires-bridge-macos", "aarch64-apple-darwin", "synthhires-bridge-macos-arm64"],
-  ["synthhires-bridge-windows-x64-user.exe", "x86_64-pc-windows-msvc"],
+  ["synth-hires-bridge-linux-x64", "x86_64-unknown-linux-gnu"],
+  ["synth-hires-bridge-linux-arm64", "aarch64-unknown-linux-gnu"],
+  ["synth-hires-bridge-macos", "x86_64-apple-darwin", "synth-hires-bridge-macos-x64"],
+  ["synth-hires-bridge-macos", "aarch64-apple-darwin", "synth-hires-bridge-macos-arm64"],
+  ["synth-hires-bridge-windows-x64-user.exe", "x86_64-pc-windows-msvc"],
 ];
 
 const artifacts = {};

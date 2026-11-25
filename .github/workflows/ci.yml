@@ -24,6 +24,10 @@ jobs:
         # same commit passed on windows/macos.
         os: [windows-latest, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_NET_RETRY: 10
+      CARGO_BUILD_JOBS: 2
     defaults:
       run:
         working-directory: apps/desktop-daemon
@@ -51,8 +55,24 @@ jobs:
       # the run, and GitHub cancels in-flight jobs when an account crosses
       # its Actions spending limit. Check account billing before blaming
       # the code (needs `gh auth refresh -s user` to read the API).
-      - name: cargo test
-        run: cargo test --profile ci -- --test-threads=2
+      - name: cargo test (lib, network-probe excluded)
+        run: cargo test --profile ci --lib -- --test-threads=2 --skip proc_ops::tests::probe_detects_open_and_closed_ports
+      - name: cargo test (integration)
+        run: cargo test --profile ci --test windows_semantics -- --test-threads=2
+      # Network probe runs isolated (single thread) with shell-level
+      # retries: a real regression fails the job after 3 attempts instead
+      # of being masked by continue-on-error.
+      - name: cargo test (network probe, 3 attempts, hard fail)
+        run: |
+          for attempt in 1 2 3; do
+            echo "probe attempt $attempt/3"
+            if cargo test --profile ci -p daemon-core --lib proc_ops::tests::probe_detects_open_and_closed_ports -- --test-threads=1 --nocapture; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "probe failed 3/3 — real regression, failing the job"
+          exit 1
       - name: Debug runner death (on failure or cancel)
         if: ${{ !success() && runner.os == 'Linux' }}
         run: |

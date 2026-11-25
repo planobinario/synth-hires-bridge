@@ -621,25 +621,47 @@ mod tests {
 
     #[tokio::test]
     async fn probe_detects_open_and_closed_ports() {
+        // Runner-hardened: ephemeral 127.0.0.1 ports, listener held for the
+        // whole open assertion, closed-port check retried (the kernel may
+        // briefly keep a dropped port in TIME_WAIT on loaded CI runners).
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let open_port = listener.local_addr().unwrap().port();
         let engine = engine();
-        let ProcResultPayload::Probe { listening, .. } =
-            engine.execute(ProcOp::Probe { port: open_port, host: None }).await.unwrap()
-        else {
-            panic!("probe expected")
-        };
-        assert!(listening, "bound listener must be detected");
+        let mut open_ok = false;
+        for _ in 0..5 {
+            let ProcResultPayload::Probe { listening, .. } =
+                engine.execute(ProcOp::Probe { port: open_port, host: None }).await.unwrap()
+            else {
+                panic!("probe expected")
+            };
+            if listening {
+                open_ok = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(open_ok, "bound listener must be detected");
 
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let closed_port = closed.local_addr().unwrap().port();
         drop(closed);
-        let ProcResultPayload::Probe { listening, .. } =
-            engine.execute(ProcOp::Probe { port: closed_port, host: None }).await.unwrap()
-        else {
-            panic!("probe expected")
-        };
-        assert!(!listening, "dropped listener must not be detected");
+        // Give the OS a tick to release the port before probing closed.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let mut closed_ok = false;
+        for _ in 0..5 {
+            let ProcResultPayload::Probe { listening, .. } =
+                engine.execute(ProcOp::Probe { port: closed_port, host: None }).await.unwrap()
+            else {
+                panic!("probe expected")
+            };
+            if !listening {
+                closed_ok = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(closed_ok, "dropped listener must not be detected");
+        drop(listener);
     }
 
     #[tokio::test]

@@ -33,7 +33,7 @@ mod ui;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "synthhires-bridge",
+    name = "synth-hires-bridge",
     version,
     about = "Bridges your agents to your PC's filesystem and terminal.",
     subcommand_negates_reqs = true
@@ -141,7 +141,7 @@ fn config_dir_of(cli: &Cli) -> PathBuf {
 /// bind-squat window — where another local UID could grab the name
 /// between our `remove_file` and `bind` and capture `synthhires://pair`
 /// codes — down to the user's own runtime dir.
-fn ipc_socket_path() -> String {
+pub(crate) fn ipc_socket_path() -> String {
     if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
         if !dir.trim().is_empty() {
             return format!("{}/synthhires-bridge-ipc.sock", dir.trim_end_matches('/'));
@@ -265,7 +265,7 @@ fn main() -> Result<()> {
     let (log_tx, log_rx) = std::sync::mpsc::sync_channel(2000);
     let ui_logger = UiLogger { tx: log_tx };
 
-    // Persist the log to disk so `synthhires-bridge logs` and agents
+    // Persist the log to disk so `synth-hires-bridge logs` and agents
     // can debug without scraping stdout (which was a windowless void
     // before). Daily rotation, max 2 files, inside the config dir with
     // the `daemon.` prefix (files look like daemon.2026-08-16.log).
@@ -398,8 +398,14 @@ fn main() -> Result<()> {
         ..Default::default()
     };
 
+    let web_url = if let Ok(val) = std::env::var("SYNTHHIRES_WEB_URL") {
+        val
+    } else {
+        derive_dashboard_url(&cli.backend_url, &config_dir)
+    };
+
     eframe::run_native(
-        "synthhires-bridge",
+        "synth-hires-bridge",
         native_options,
         Box::new(move |cc| {
             let app = ui::BridgeApp::new(
@@ -412,6 +418,7 @@ fn main() -> Result<()> {
                 chat_store.clone(),
                 consent_broker_ui,
                 ws_health.clone(),
+                web_url.clone(),
             );
             let mut w_ctx = ui_ctx.blocking_write();
             *w_ctx = Some(cc.egui_ctx.clone());
@@ -421,6 +428,26 @@ fn main() -> Result<()> {
     .map_err(|e| DaemonError::Io(std::io::Error::other(e.to_string())))?;
 
     Ok(())
+}
+
+
+fn derive_dashboard_url(cli_backend: &Option<String>, config_dir: &std::path::Path) -> String {
+    let saved_backend = std::fs::read(config_dir.join("state.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<DaemonState>(&raw).ok())
+        .and_then(|s| s.backend_url);
+    let backend = cli_backend.clone().or(saved_backend);
+    if let Some(b) = backend {
+        if b.contains("localhost") || b.contains("127.0.0.1") {
+            "http://localhost:4321/space/connections".to_string()
+        } else {
+            let base = b.replace("wss://", "https://").replace("ws://", "http://");
+            let host = base.split('/').take(3).collect::<Vec<_>>().join("/");
+            format!("{host}/space/connections")
+        }
+    } else {
+        "https://synthhires.com/space/connections".to_string()
+    }
 }
 
 async fn background_daemon_task(
@@ -441,8 +468,11 @@ async fn background_daemon_task(
 
     let local_port = cli.local_port.unwrap_or(7333);
 
-    let web_url = std::env::var("SYNTHHIRES_WEB_URL")
-        .unwrap_or_else(|_| "http://localhost:4321/space/runtimes".to_string());
+    let web_url = if let Ok(val) = std::env::var("SYNTHHIRES_WEB_URL") {
+        val
+    } else {
+        derive_dashboard_url(&cli.backend_url, &config_dir)
+    };
 
     let last_poll = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
@@ -524,7 +554,7 @@ async fn background_daemon_task(
         let l = single_instance::SingleInstance::new("synthhires-bridge");
         match &l {
             Ok(instance) if !instance.is_single() => {
-                ceprintln!("another synthhires-bridge instance is already running — refusing a second headless daemon");
+                ceprintln!("another synth-hires-bridge instance is already running — refusing a second headless daemon");
                 std::process::exit(1);
             }
             _ => {}
@@ -621,7 +651,7 @@ async fn background_daemon_task(
                         tracing::info!("Dispositivo desvinculado con éxito.");
                     }
                     UiCmd::OpenDashboard => {
-                        let _ = open::that(&web_url_cmd);
+                        ui::open_browser_url(&web_url_cmd);
                     }
                 }
             }
@@ -1006,7 +1036,7 @@ async fn run_ws_client(
         .map_err(|e| DaemonError::Keyring(format!("token load: {e}")))?
         .ok_or_else(|| {
             DaemonError::Keyring(
-                "token not found in keyring — pair first (`synthhires-bridge pair <backend> <code>`); on headless Linux this also means no Secret Service session (set DBUS_SESSION_BUS_ADDRESS, see docs/install.md)".into(),
+                "token not found in keyring — pair first (`synth-hires-bridge pair <backend> <code>`); on headless Linux this also means no Secret Service session (set DBUS_SESSION_BUS_ADDRESS, see docs/install.md)".into(),
             )
         })?;
 
@@ -1185,7 +1215,7 @@ fn cmd_status(config_dir: &std::path::Path, local_port: u16, json: bool) -> Resu
         });
         cprintln!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
-        cprintln!("synthhires-bridge v{version}");
+        cprintln!("synth-hires-bridge v{version}");
         cprintln!(
             "  running      : {}",
             if remote.is_some() { "yes" } else { "no" }
