@@ -32,7 +32,7 @@ jobs:
       - name: Publish artifact
         uses: actions/upload-artifact@v4
         with:
-          name: synthhires-bridge-android
+          name: synth-hires-bridge-android
           path: apps/android-app/app/build/outputs/apk/debug/app-debug.apk
       - name: Publish edge APK
         if: github.ref == 'refs/heads/main'
@@ -40,6 +40,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p release_assets
-          cp apps/android-app/app/build/outputs/apk/debug/app-debug.apk release_assets/synthhires-bridge-android.apk
+          cp apps/android-app/app/build/outputs/apk/debug/app-debug.apk release_assets/synth-hires-bridge-android.apk
           gh release create edge --title "Edge Build" --prerelease --target main || true
-          gh release upload edge release_assets/synthhires-bridge-android.apk --clobber
+          gh release upload edge release_assets/synth-hires-bridge-android.apk --clobber

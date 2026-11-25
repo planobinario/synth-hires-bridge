@@ -43,12 +43,12 @@
           # A manual copy here drifts on every bump (deb=rust vs nix).
           version = (builtins.fromTOML (builtins.readFile ./apps/desktop-daemon/Cargo.toml)).workspace.package.version;
           # Wrap the repo so the unpacked source gets a STABLE directory name
-          # (`synthhires-bridge-source`): plain store-path srcs (src = ./.)
+          # (`synth-hires-bridge-source`): plain store-path srcs (src = ./.)
           # land under their hashed basename, which broke sourceRoot below.
-          src = pkgs.runCommand "synthhires-bridge-source" { } ''
+          src = pkgs.runCommand "synth-hires-bridge-source" { } ''
             cp -r ${./.} $out
           '';
-          sourceRoot = "synthhires-bridge-source/apps/desktop-daemon";
+          sourceRoot = "synth-hires-bridge-source/apps/desktop-daemon";
 
           cargoLock = {
             lockFile = ./apps/desktop-daemon/Cargo.lock;
@@ -86,7 +86,7 @@
 
           meta = with pkgs.lib; {
             description = "SynthHires Desktop Daemon — bridges the AI agent to your PC's filesystem and terminal";
-            homepage = "https://github.com/planobinario/synthhires-bridge";
+            homepage = "https://github.com/planobinario/synth-hires-bridge";
             license = licenses.mit;
             maintainers = [];
             mainProgram = "synth-hires-bridge";
@@ -113,7 +113,7 @@
             package = lib.mkOption {
               type = lib.types.package;
               default = self.packages.${pkgs.system}.default;
-              description = "The synthhires-bridge package to use.";
+              description = "The synth-hires-bridge package to use.";
             };
             # Headless by default: the module targets servers/VMs as well
             # as desktops. GUI mode needs a display; set headless=false
@@ -142,7 +142,7 @@
           };
 
           config = lib.mkIf cfg.enable {
-            systemd.user.services.synthhires-bridge = {
+            systemd.user.services.synth-hires-bridge = {
               description = "SynthHires Bridge Daemon";
               # default.target covers headless servers/VMs without a
               # graphical session; graphical-session.target covers desktops.

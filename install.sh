@@ -18,8 +18,8 @@
 # Security note: `edge` is a rolling release with no signed manifest yet
 # (signed updates are tracked in the web repo's docs/bridge-design.md §8).
 # Downloads run over HTTPS from github.com; pin --tag for reproducible hosts.
-# Binary naming: Cargo builds `synth-hires-bridge` (with hyphen); releases,
-# install.sh and Docker rename it to `synthhires-bridge` (no hyphen).
+# Binary naming: everything ships as `synth-hires-bridge` (with hyphen) —
+# Cargo [[bin]], release assets, install.sh and Docker alike.
 set -euo pipefail
 
 REPO="planobinario/synth-hires-bridge"
@@ -62,9 +62,9 @@ fi
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 case "${OS}-${ARCH}" in
-  Linux-x86_64)       ASSET="synthhires-bridge-linux-x64" ;;
-  Linux-aarch64|Linux-arm64) ASSET="synthhires-bridge-linux-arm64" ;;
-  Darwin-x86_64|Darwin-arm64) ASSET="synthhires-bridge-macos" ;;
+  Linux-x86_64)       ASSET="synth-hires-bridge-linux-x64" ;;
+  Linux-aarch64|Linux-arm64) ASSET="synth-hires-bridge-linux-arm64" ;;
+  Darwin-x86_64|Darwin-arm64) ASSET="synth-hires-bridge-macos" ;;
   *) echo "Unsupported platform: ${OS}-${ARCH}." >&2
      echo "Windows: download the .exe from https://github.com/${REPO}/releases/tag/${TAG}." >&2
      exit 1 ;;

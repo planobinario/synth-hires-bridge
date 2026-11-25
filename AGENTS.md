@@ -1,4 +1,4 @@
-# synthhires-bridge
+# synth-hires-bridge
 
 Desktop Daemon (Rust) + bridge móvil para SynthHires. La app web vive en el
 repo separado `synth-hires`.

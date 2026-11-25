@@ -33,7 +33,7 @@ mod ui;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "synthhires-bridge",
+    name = "synth-hires-bridge",
     version,
     about = "Bridges your agents to your PC's filesystem and terminal.",
     subcommand_negates_reqs = true
@@ -265,7 +265,7 @@ fn main() -> Result<()> {
     let (log_tx, log_rx) = std::sync::mpsc::sync_channel(2000);
     let ui_logger = UiLogger { tx: log_tx };
 
-    // Persist the log to disk so `synthhires-bridge logs` and agents
+    // Persist the log to disk so `synth-hires-bridge logs` and agents
     // can debug without scraping stdout (which was a windowless void
     // before). Daily rotation, max 2 files, inside the config dir with
     // the `daemon.` prefix (files look like daemon.2026-08-16.log).
@@ -405,7 +405,7 @@ fn main() -> Result<()> {
     };
 
     eframe::run_native(
-        "synthhires-bridge",
+        "synth-hires-bridge",
         native_options,
         Box::new(move |cc| {
             let app = ui::BridgeApp::new(
@@ -554,7 +554,7 @@ async fn background_daemon_task(
         let l = single_instance::SingleInstance::new("synthhires-bridge");
         match &l {
             Ok(instance) if !instance.is_single() => {
-                ceprintln!("another synthhires-bridge instance is already running — refusing a second headless daemon");
+                ceprintln!("another synth-hires-bridge instance is already running — refusing a second headless daemon");
                 std::process::exit(1);
             }
             _ => {}
@@ -1036,7 +1036,7 @@ async fn run_ws_client(
         .map_err(|e| DaemonError::Keyring(format!("token load: {e}")))?
         .ok_or_else(|| {
             DaemonError::Keyring(
-                "token not found in keyring — pair first (`synthhires-bridge pair <backend> <code>`); on headless Linux this also means no Secret Service session (set DBUS_SESSION_BUS_ADDRESS, see docs/install.md)".into(),
+                "token not found in keyring — pair first (`synth-hires-bridge pair <backend> <code>`); on headless Linux this also means no Secret Service session (set DBUS_SESSION_BUS_ADDRESS, see docs/install.md)".into(),
             )
         })?;
 
@@ -1215,7 +1215,7 @@ fn cmd_status(config_dir: &std::path::Path, local_port: u16, json: bool) -> Resu
         });
         cprintln!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
-        cprintln!("synthhires-bridge v{version}");
+        cprintln!("synth-hires-bridge v{version}");
         cprintln!(
             "  running      : {}",
             if remote.is_some() { "yes" } else { "no" }

@@ -5,7 +5,7 @@ fn main() {
         res.set_icon("../../assets/icon.ico");
         res.set("FileDescription", "SynthHires Desktop Bridge");
         res.set("ProductName", "SynthHires");
-        res.set("OriginalFilename", "synthhires-bridge.exe");
+        res.set("OriginalFilename", "synth-hires-bridge.exe");
         res.compile().unwrap();
     }
 }

@@ -5,19 +5,18 @@ agent can act on it (shell, files, browser). Pairing **requires logging in on
 the web first** — anonymous devices are rejected (`login_required`, guests get
 `403` and can never own devices).
 
-Binary naming: Cargo builds `synth-hires-bridge` (with hyphen); releases,
-`install.sh` and Docker rename it to `synthhires-bridge` (no hyphen).
-`nix run` uses the Cargo name.
+Binary naming: everything ships as `synth-hires-bridge` (with hyphen) —
+Cargo `[[bin]]`, release assets, `install.sh`, Docker and `nix run` alike.
 
 ## Pick your path
 
 | You are on… | Do this |
 |---|---|
-| Windows | Download `synthhires-bridge-windows-x64-user.exe` (or the `synthhires-bridge-windows.exe` alias) from the [`edge` release](https://github.com/planobinario/synthhires-bridge/releases/tag/edge) and run it. `-system.exe` is the machine-wide variant. |
-| macOS | Same release → `synthhires-bridge-macos` (universal x64+arm64). No `.dmg` yet. |
-| Debian / Ubuntu | Same release → `.deb` (`synthhires-bridge-linux-x64/arm64.deb`), `sudo dpkg -i …`, or `install.sh` below. |
-| Fedora | Same release → `.rpm` (`synthhires-bridge-linux-x64/arm64.rpm`). |
-| NixOS | **Do not use the raw binary** (store paths are baked in). `nix run github:planobinario/synth-hires-bridge -- --help`, or enable `services.synth-hires-bridge` from `nixosModules.default` in `flake.nix` (`enable`, plus `headless=true` default, `backendUrl`, `configDir`, `localPort`). |
+| Windows | Download `synth-hires-bridge-windows-x64-user.exe` (or the `synth-hires-bridge-windows.exe` alias) from the [`edge` release](https://github.com/planobinario/synth-hires-bridge/releases/tag/edge) and run it. `-system.exe` is the machine-wide variant. |
+| macOS | Same release → `synth-hires-bridge-macos` (universal x64+arm64). No `.dmg` yet. |
+| Debian / Ubuntu | Same release → `.deb` (`synth-hires-bridge-linux-x64/arm64.deb`), `sudo dpkg -i …`, or `install.sh` below. |
+| Fedora | Same release → `.rpm` (`synth-hires-bridge-linux-x64/arm64.rpm`). |
+| NixOS | Download `synth-hires-bridge-nixos` from the [`edge` release](https://github.com/planobinario/synth-hires-bridge/releases/tag/edge), `chmod +x` it and run it — self-contained bundle, no nix invocation needed. Or `nix run github:planobinario/synth-hires-bridge -- --help`, or enable `services.synth-hires-bridge` from `nixosModules.default` in `flake.nix` (`enable`, plus `headless=true` default, `backendUrl`, `configDir`, `localPort`). |
 | Generic Linux / headless VM / WSL | `install.sh` (one line, no browser on the machine). |
 | Container / persistent sidecar | `Dockerfile` in this repo (advanced — needs dbus, see below). |
 
@@ -27,7 +26,7 @@ Binary naming: Cargo builds `synth-hires-bridge` (with hyphen); releases,
 ## Headless install (terminal, VM)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/planobinario/synthhires-bridge/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/planobinario/synth-hires-bridge/main/install.sh | bash
 # with extras:
 curl -fsSL .../install.sh | bash -s -- --backend https://synthhires.com --systemd
 ```
@@ -37,9 +36,9 @@ code, and pair this machine (the web tells you exactly which backend the code
 belongs to — prod, staging, or local dev):
 
 ```bash
-synthhires-bridge pair "https://synthhires.com" <CODE>
-synthhires-bridge --headless run   # foreground on a VM; --systemd already did this
-synthhires-bridge status           # health
+synth-hires-bridge pair "https://synthhires.com" <CODE>
+synth-hires-bridge --headless run   # foreground on a VM; --systemd already did this
+synth-hires-bridge status           # health
 ```
 
 Backend precedence (first wins): `--backend-url` flag ›
@@ -89,17 +88,17 @@ Prebuilt multi-arch image (amd64/arm64) published by CI on every `main` push
 build needed:
 
 ```bash
-docker pull ghcr.io/planobinario/synthhires-bridge:edge
+docker pull ghcr.io/planobinario/synth-hires-bridge:edge
 docker run -d --name bridge --restart unless-stopped \
   -v bridge-data:/data \
   -v "${XDG_RUNTIME_DIR}/bus:${XDG_RUNTIME_DIR}/bus" \
   -e DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus" \
   -e SYNTHHIRES_BACKEND_URL=https://synthhires.com \
-  ghcr.io/planobinario/synthhires-bridge:edge --headless run
-docker exec bridge synthhires-bridge pair https://synthhires.com <CODE>
+  ghcr.io/planobinario/synth-hires-bridge:edge --headless run
+docker exec bridge synth-hires-bridge pair https://synthhires.com <CODE>
 ```
 
-(From source instead: `docker build -t synthhires-bridge:edge .` — the
+(From source instead: `docker build -t synth-hires-bridge:edge .` — the
 Dockerfile downloads the matching release asset at build time.)
 
 Why the dbus mount: the device token lives in the **OS keyring** (Secret
@@ -110,7 +109,7 @@ run → unpair per job — also works without persistence).
 
 ## Uninstall / revoke
 
-- Local: `bash install.sh --uninstall`, or `synthhires-bridge unpair`.
+- Local: `bash install.sh --uninstall`, or `synth-hires-bridge unpair`.
 - Server-side (kills the token everywhere, closes the WS in ms): Connections
   → *Revoke* on the web.
 

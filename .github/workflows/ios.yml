@@ -26,8 +26,8 @@ jobs:
       - name: Build unsigned simulator app
         run: xcodebuild -project SynthHiresBridge.xcodeproj -scheme SynthHiresBridge -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
       - name: Package simulator artifact
-        run: ditto -c -k --sequesterRsrc --keepParent build/Build/Products/Debug-iphonesimulator/SynthHiresBridge.app synthhires-bridge-ios-simulator.zip
+        run: ditto -c -k --sequesterRsrc --keepParent build/Build/Products/Debug-iphonesimulator/SynthHiresBridge.app synth-hires-bridge-ios-simulator.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: synthhires-bridge-ios-simulator
-          path: apps/ios-app/synthhires-bridge-ios-simulator.zip
+          name: synth-hires-bridge-ios-simulator
+          path: apps/ios-app/synth-hires-bridge-ios-simulator.zip

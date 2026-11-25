@@ -10,12 +10,12 @@
 #          -v "${XDG_RUNTIME_DIR}/bus:${XDG_RUNTIME_DIR}/bus" \
 #          -e DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus" \
 #          -e SYNTHHIRES_BACKEND_URL=https://synthhires.com \
-#          ghcr.io/planobinario/synthhires-bridge:edge --headless run
-#      then pair once: docker exec bridge synthhires-bridge pair <backend> <code>
+#          ghcr.io/planobinario/synth-hires-bridge:edge --headless run
+#      then pair once: docker exec bridge synth-hires-bridge pair <backend> <code>
 #
 #   B. Ephemeral runner: same image, no volumes; pair → run → unpair per job.
 #
-# Build: docker build -t synthhires-bridge:edge --build-arg TAG=edge .
+# Build: docker build -t synth-hires-bridge:edge --build-arg TAG=edge .
 # Multi-arch: TARGETARCH (amd64/arm64) maps to the matching edge asset.
 ARG TAG=edge
 ARG TARGETARCH
@@ -26,14 +26,14 @@ ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 RUN case "${TARGETARCH:-amd64}" in \
-      amd64) ASSET=synthhires-bridge-linux-x64 ;; \
-      arm64) ASSET=synthhires-bridge-linux-arm64 ;; \
+      amd64) ASSET=synth-hires-bridge-linux-x64 ;; \
+      arm64) ASSET=synth-hires-bridge-linux-arm64 ;; \
       *) echo "unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
     esac && \
     curl -fsSL --retry 3 \
-      -o /tmp/synthhires-bridge \
-      "https://github.com/planobinario/synthhires-bridge/releases/download/${TAG}/${ASSET}" && \
-    chmod +x /tmp/synthhires-bridge
+      -o /tmp/synth-hires-bridge \
+      "https://github.com/planobinario/synth-hires-bridge/releases/download/${TAG}/${ASSET}" && \
+    chmod +x /tmp/synth-hires-bridge
 
 FROM ubuntu:24.04
 # UID 1000 is ALREADY TAKEN in the base image: `ubuntu:24.04` ships an
@@ -57,7 +57,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/* \
   && BRIDGE_UID="$(getent passwd 1000 >/dev/null && echo 1001 || echo 1000)" \
   && useradd -m -u "$BRIDGE_UID" bridge
-COPY --from=fetch /tmp/synthhires-bridge /usr/local/bin/synthhires-bridge
+COPY --from=fetch /tmp/synth-hires-bridge /usr/local/bin/synth-hires-bridge
 # HOME=/data: the daemon stores state.json + log under the user config dir,
 # so a single volume persists pairing across restarts on any feature set.
 # The named volume is initialised as root — chown it so the `bridge` user
@@ -68,5 +68,5 @@ VOLUME /data
 RUN mkdir -p /data && chown bridge:bridge /data
 USER bridge
 WORKDIR /data
-ENTRYPOINT ["synthhires-bridge"]
+ENTRYPOINT ["synth-hires-bridge"]
 CMD ["doctor"]

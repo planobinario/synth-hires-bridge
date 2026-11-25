@@ -36,7 +36,7 @@ fn update_pubkey_hex() -> &'static str {
 // NOTE: releases live in the BRIDGE repo (assets + manifests). An older
 // revision pointed at the web repo (`synth-hires`), where no manifest will
 // ever exist — every check hard-failed.
-const RELEASES_API: &str = "https://api.github.com/repos/planobinario/synthhires-bridge/releases";
+const RELEASES_API: &str = "https://api.github.com/repos/planobinario/synth-hires-bridge/releases";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -164,7 +164,7 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
 pub async fn check_for_update(current_version: &str) -> UpdateStatus {
     let client = match reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
-        .user_agent(concat!("synthhires-bridge/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("synth-hires-bridge/", env!("CARGO_PKG_VERSION")))
         .build()
     {
         Ok(c) => c,
@@ -243,7 +243,7 @@ pub async fn download_and_verify(
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(DOWNLOAD_TIMEOUT)
-        .user_agent(concat!("synthhires-bridge/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("synth-hires-bridge/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| DaemonError::Io(std::io::Error::other(e)))?;
 
