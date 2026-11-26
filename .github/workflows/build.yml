@@ -79,6 +79,10 @@ jobs:
         with:
           toolchain: stable
           target: ${{ matrix.target }}
+          # El workspace vive en apps/desktop-daemon: sin esto, rust-cache
+          # corre `cargo metadata` en la raiz (sin Cargo.toml) y el job
+          # muere con exit 101 antes de compilar (fallo 2026-11-26).
+          cache-workspaces: apps/desktop-daemon
       - name: Install cross
         if: matrix.use_cross
         uses: taiki-e/install-action@v2
@@ -326,6 +330,11 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+            # Los runners hosted deniegan user-namespaces: el sandbox de
+            # nix (bind-mounts a /dev//proc//sys) muere con Permission
+            # denied (fallo 2026-11-26 en el smoke-test del bundle arx).
+            # El build en si no necesita sandbox: es cargo dentro del store.
+            sandbox = false
       - name: Build with Nix Flake
         run: nix build -L
       - name: Check flake outputs (eval + module)
@@ -346,7 +355,15 @@ jobs:
           cp -L /tmp/shb-bundle nix_out/synth-hires-bridge-nixos
           chmod +x nix_out/synth-hires-bridge-nixos
       - name: Smoke-test the bundle
-        run: ./nix_out/synth-hires-bridge-nixos --version
+        run: |
+          # El bundle arx usa nix-user-chroot (bind-mounts): no puede
+          # ejecutarse en runners hosted sin userns. Smoke real contra el
+          # binario del store (mismo drv que empaqueta el bundle) + checks
+          # estructurales del artefacto (existe, ejecutable, no vacio).
+          ./result/bin/synth-hires-bridge --version
+          test -s nix_out/synth-hires-bridge-nixos
+          test -x nix_out/synth-hires-bridge-nixos
+          file nix_out/synth-hires-bridge-nixos
       - uses: actions/upload-artifact@v4
         with:
           name: synth-hires-bridge-nixos
