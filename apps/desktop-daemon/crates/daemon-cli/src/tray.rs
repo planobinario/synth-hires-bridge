@@ -2,6 +2,8 @@ use std::sync::Arc;
 use tokio::sync::{oneshot, RwLock};
 
 use daemon_core::Result;
+// El stub de Linux no construye bandeja: estos imports solo existen fuera de Linux.
+#[cfg(not(target_os = "linux"))]
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     Icon, TrayIconBuilder,
@@ -144,8 +146,10 @@ pub fn show_background_notice() {
         .show();
 }
 
+#[cfg(not(target_os = "linux"))]
 const TRAY_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon.png");
 
+#[cfg(not(target_os = "linux"))]
 fn load_icon() -> Icon {
     let img = image::load_from_memory(TRAY_ICON_PNG)
         .expect("failed to decode embedded tray icon")

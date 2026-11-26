@@ -18,8 +18,6 @@ default = []
 # ProjectDirs. Used by the *-system.exe packaging variant.
 system-install = []
 
-[build-dependencies]
-winres = "0.1"
 
 [dependencies]
 daemon-core = { path = "../daemon-core", features = ["browser", "os"] }
@@ -52,8 +50,16 @@ dirs-next = "2"
 hostname = "0.4"
 open = "5"
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Security_Authorization", "Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 # Deep-link pairing flow (IPC handler completes pair/complete over HTTPS).
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 # On-disk rolling log for `synth-hires-bridge logs` + agent debugging.
 tracing-appender = "0.2"
+
+# Windows-only: todos sus usos estan bajo #[cfg(windows)]. Sin el gate por
+# target, los builds de Linux/macOS denuncian `unused_dependencies` y el
+# `-D warnings` del CI los tumba. winres igual (build.rs lo usa solo en Windows).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Security_Authorization", "Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
