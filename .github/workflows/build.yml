@@ -340,7 +340,9 @@ jobs:
           # cp -L: --out-link is a symlink; the release needs the real file.
           mkdir -p nix_out
           export NIX_CONFIG="access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}"
-          nix bundle --bundler github:NixOS/bundlers --out-link /tmp/shb-bundle .#
+          # Bundle the PACKAGE, not .# : .# is the mkApp wrapper (no pname)
+          # and the arx bundler derives its name from drvToBundle.pname.
+          nix bundle --bundler github:NixOS/bundlers --out-link /tmp/shb-bundle '.#packages.x86_64-linux.default'
           cp -L /tmp/shb-bundle nix_out/synth-hires-bridge-nixos
           chmod +x nix_out/synth-hires-bridge-nixos
       - name: Smoke-test the bundle

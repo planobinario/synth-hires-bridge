@@ -42,11 +42,6 @@ hex = "0.4"
 uuid = { version = "1", features = ["v4", "serde"] }
 rand = "0.8"
 
-# TLS / WebPKI verification
-rustls = "0.22"
-rustls-webpki = "0.101"
-webpki-roots = "0.25"
-
 # OS keyring (per-platform secure storage)
 keyring = { version = "2" }
 
@@ -61,7 +56,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # Config
-config = { version = "0.14", default-features = false, features = ["toml"] }
 directories = "5"
 
 # CLI arg parsing
