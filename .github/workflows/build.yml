@@ -26,18 +26,15 @@ jobs:
           # Windows x64 — two feature variants (user / system install layout)
           - os: ubuntu-latest
             target: x86_64-pc-windows-gnu
-            use_cross: true
             extra_features: ""
             artifact: synth-hires-bridge-windows-x64-user.exe
           - os: ubuntu-latest
             target: x86_64-pc-windows-gnu
-            use_cross: true
             extra_features: "system-install"
             artifact: synth-hires-bridge-windows-x64-system.exe
           # Linux x64 + ARM64
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            use_cross: false
             extra_features: ""
             artifact: synth-hires-bridge-linux-x64
           # Native ARM64 runner (free for public repos) — cross-compiling
@@ -47,18 +44,15 @@ jobs:
           # A native runner needs no cross tricks at all.
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            use_cross: false
             extra_features: ""
             artifact: synth-hires-bridge-linux-arm64
           # macOS x64 + ARM64 (lipo'd into universal later)
           - os: macos-latest
             target: x86_64-apple-darwin
-            use_cross: false
             extra_features: ""
             artifact: synth-hires-bridge-macos-x64
           - os: macos-latest
             target: aarch64-apple-darwin
-            use_cross: false
             extra_features: ""
             artifact: synth-hires-bridge-macos-arm64
     runs-on: ${{ matrix.os }}
@@ -83,23 +77,24 @@ jobs:
           # corre `cargo metadata` en la raiz (sin Cargo.toml) y el job
           # muere con exit 101 antes de compilar (fallo 2026-11-26).
           cache-workspaces: apps/desktop-daemon
-      - name: Install cross
-        if: matrix.use_cross
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cross
+      - name: Install mingw (Windows cross)
+        if: runner.os == 'Linux' && contains(matrix.target, 'windows')
+        run: |
+          sudo apt-get update && sudo apt-get install -y mingw-w64
+          # winres (build.rs) invoca `windres` del PATH: el de mingw.
+          sudo ln -sf /usr/bin/x86_64-w64-mingw32-windres /usr/local/bin/windres
       - name: Build
+        env:
+          CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
+          AR_x86_64_pc_windows_gnu: x86_64-w64-mingw32-ar
         run: |
           FEATURES_FLAG=""
           if [ -n "${{ matrix.extra_features }}" ]; then FEATURES_FLAG="--features ${{ matrix.extra_features }}"; fi
-          if [ "${{ matrix.use_cross }}" = "true" ]; then
-            cross build --release --target ${{ matrix.target }} $FEATURES_FLAG
-            BIN="target/${{ matrix.target }}/release/synth-hires-bridge"
-            if [[ "${{ matrix.target }}" == *"windows"* ]]; then BIN="$BIN.exe"; fi
-          else
-            cargo build --release --target ${{ matrix.target }} $FEATURES_FLAG
-            BIN="target/${{ matrix.target }}/release/synth-hires-bridge"
-          fi
+          # Windows se cruza con mingw nativo, sin docker: `cross` moria en
+          # silencio en los runners hosted (job 45878200850: 11s sin output).
+          cargo build --release --target ${{ matrix.target }} $FEATURES_FLAG
+          BIN="target/${{ matrix.target }}/release/synth-hires-bridge"
+          if [[ "${{ matrix.target }}" == *"windows"* ]]; then BIN="$BIN.exe"; fi
           cp "$BIN" "${{ matrix.artifact }}"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
