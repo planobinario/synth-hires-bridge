@@ -163,6 +163,10 @@ jobs:
             mkdir -p "$topdir"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
             cp "synth-hires-bridge-${tag}.tar.gz" "$topdir/SOURCES/"
             cat > "$topdir/SPECS/synth-hires-bridge.spec" <<EOF
+          # The release binary ships stripped (Cargo `strip = true`):
+          # find-debuginfo extracts 0 files and rpmbuild dies with
+          # `Empty %files file .../debugfiles.list` (red 2026-11-26).
+          %define debug_package %{nil}
           Name:           synth-hires-bridge
           Version:        ${V}
           Release:        1%{?dist}
@@ -260,6 +264,8 @@ jobs:
           mkdir -p "$topdir"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           cp synth-hires-bridge-arm64.tar.gz "$topdir/SOURCES/"
           cat > "$topdir/SPECS/synth-hires-bridge.spec" <<EOF
+          # Stripped release binary => no debuginfo to package (see x64 job).
+          %define debug_package %{nil}
           Name:           synth-hires-bridge
           Version:        ${V}
           Release:        1%{?dist}
