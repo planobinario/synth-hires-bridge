@@ -393,6 +393,79 @@ impl ChatStore {
             .map_err(|e| format!("count msgs: {e}"))
     }
 
+    /// Cursor page for the local `GET /archive` endpoint (browser pull).
+    /// Stable order `(updated_at ASC, id ASC)` with a `(since_ms, since_id)`
+    /// cursor, so paging never skips or repeats rows when several
+    /// conversations share a timestamp. `since_id` is the last id of the
+    /// previous page (empty on the first page).
+    pub fn list_conversations_since(
+        &self,
+        since_ms: i64,
+        since_id: &str,
+        limit: usize,
+    ) -> Result<Vec<StoredConversation>, String> {
+        let conn = self.conn.lock().map_err(|e| format!("lock: {e}"))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, workspace_ref, model, provider, is_pinned, updated_at
+                 FROM local_conversations
+                 WHERE updated_at > ?1 OR (updated_at = ?1 AND id > ?2)
+                 ORDER BY updated_at ASC, id ASC LIMIT ?3",
+            )
+            .map_err(|e| format!("prepare page: {e}"))?;
+        let rows = stmt
+            .query_map(
+                rusqlite::params![since_ms, since_id, limit as i64],
+                |row| {
+                    Ok(StoredConversation {
+                        id: row.get(0)?,
+                        title: row.get(1)?,
+                        workspace_ref: row.get(2)?,
+                        model: row.get(3)?,
+                        provider: row.get(4)?,
+                        is_pinned: row.get::<_, i64>(5)? != 0,
+                        updated_at: row.get(6)?,
+                    })
+                },
+            )
+            .map_err(|e| format!("page: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("collect page: {e}"))
+    }
+
+    /// Most recent `limit` messages of a conversation, oldest-first (the
+    /// order the web UI renders). The cap keeps a single tool-dump
+    /// conversation from eating the whole `/archive` response budget.
+    pub fn get_messages_limited(
+        &self,
+        conversation_id: &str,
+        limit: usize,
+    ) -> Result<Vec<StoredMessage>, String> {
+        let conn = self.conn.lock().map_err(|e| format!("lock: {e}"))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, conversation_id, role, content, created_at FROM (
+                     SELECT id, conversation_id, role, content, created_at
+                     FROM local_messages WHERE conversation_id = ?1
+                     ORDER BY created_at DESC, id DESC LIMIT ?2
+                 ) ORDER BY created_at ASC, id ASC",
+            )
+            .map_err(|e| format!("prepare msgs page: {e}"))?;
+        let rows = stmt
+            .query_map(rusqlite::params![conversation_id, limit as i64], |row| {
+                Ok(StoredMessage {
+                    id: row.get(0)?,
+                    conversation_id: row.get(1)?,
+                    role: row.get(2)?,
+                    content: row.get(3)?,
+                    created_at: row.get(4)?,
+                })
+            })
+            .map_err(|e| format!("msgs page: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("collect msgs page: {e}"))
+    }
+
     /// Upsert an artifact snapshot (LWW on updated_at, content capped at 200k chars).
     pub fn upsert_artifact(&self, a: &ChatSyncArtifact) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| format!("lock: {e}"))?;
@@ -600,6 +673,63 @@ mod tests {
         let convs = store.list_conversations(10).unwrap();
         assert_eq!(convs.len(), 1);
         assert_eq!(convs[0].title.as_deref(), Some("Test"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    fn test_conv(id: &str, updated_at: u64, n_msgs: usize) -> ChatSyncConversation {
+        ChatSyncConversation {
+            id: id.into(),
+            title: Some(format!("T-{id}")),
+            workspace_ref: None,
+            model: Some("openrouter/free".into()),
+            provider: Some("openrouter".into()),
+            is_pinned: None,
+            updated_at: Some(updated_at),
+            messages: (0..n_msgs)
+                .map(|i| ChatSyncMessage {
+                    id: format!("{id}-m{i}"),
+                    role: "user".into(),
+                    content: format!("msg {i} of {id}"),
+                    created_at: Some(updated_at + i as u64),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn archive_cursor_pages_without_skips_or_repeats() {
+        // Same timestamp twice on purpose: the (updated_at, id) cursor
+        // must not skip the tie on the page boundary.
+        let path = temp_db();
+        let store = ChatStore::open(&path).unwrap();
+        for (id, ts) in [("a", 100), ("b", 100), ("c", 200), ("d", 300)] {
+            store.upsert_conversation(&test_conv(id, ts, 1)).unwrap();
+        }
+        let p1 = store.list_conversations_since(0, "", 2).unwrap();
+        assert_eq!(p1.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        let last = p1.last().unwrap();
+        let p2 = store
+            .list_conversations_since(last.updated_at, &last.id, 2)
+            .unwrap();
+        assert_eq!(p2.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["c", "d"]);
+        let last = p2.last().unwrap();
+        let p3 = store
+            .list_conversations_since(last.updated_at, &last.id, 2)
+            .unwrap();
+        assert!(p3.is_empty());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn archive_messages_keep_most_recent_under_cap() {
+        let path = temp_db();
+        let store = ChatStore::open(&path).unwrap();
+        store.upsert_conversation(&test_conv("big", 100, 5)).unwrap();
+        let msgs = store.get_messages_limited("big", 3).unwrap();
+        assert_eq!(msgs.len(), 3);
+        // Oldest-first, most recent slice: m2..m4.
+        assert_eq!(msgs[0].id, "big-m2");
+        assert_eq!(msgs[2].id, "big-m4");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

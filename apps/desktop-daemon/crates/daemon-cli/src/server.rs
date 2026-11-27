@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{header, Method, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -77,6 +77,7 @@ pub async fn start_http_server(
 
     let app = Router::new()
         .route("/status", get(handle_status))
+        .route("/archive", get(handle_archive))
         .route("/pair", post(handle_pair))
         .route("/unpair", post(handle_unpair))
         .route("/shutdown", post(handle_shutdown))
@@ -221,6 +222,151 @@ async fn handle_status(
         version: env!("CARGO_PKG_VERSION"),
         ws: state.ws_health.snapshot(),
         os: daemon_core::OsInfo::cached().clone(),
+    }))
+}
+
+/// Local chat archive for the browser pull (IndexedDB sync without cloud).
+///
+/// Pure READ: no state mutation, no nonce consumption, nothing written —
+/// so there is nothing to replay or forge. The `check_local` gate (loopback
+/// Host pin + allowed Origin + no CORS read for evil origins) is the same
+/// boundary as `/status`: a malicious website can trigger the request but
+/// can never READ the response, and same-machine attackers already own
+/// `chats.db` outright. Paginated by `(since, since_id)` cursor over
+/// `(updated_at ASC, id ASC)`; hard caps keep one giant conversation from
+/// eating the response budget.
+#[derive(Deserialize)]
+pub struct ArchiveQuery {
+    /// Only conversations with `updated_at` past this (unix millis).
+    #[serde(default)]
+    pub since: i64,
+    /// Last id of the previous page (tie-breaker for equal timestamps).
+    #[serde(default)]
+    pub since_id: String,
+    /// Conversations per page (default 50, hard cap 200).
+    pub limit: Option<usize>,
+    /// Messages per conversation (default 200, hard cap 500, most recent).
+    pub messages_per_conv: Option<usize>,
+}
+
+#[derive(Serialize)]
+pub struct ArchiveMessage {
+    pub id: String,
+    pub role: String,
+    pub content: String,
+    pub created_at: i64,
+}
+
+#[derive(Serialize)]
+pub struct ArchiveConversation {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    pub is_pinned: bool,
+    pub updated_at: i64,
+    pub messages: Vec<ArchiveMessage>,
+    pub messages_truncated: bool,
+}
+
+#[derive(Serialize)]
+pub struct ArchiveResponse {
+    pub conversations: Vec<ArchiveConversation>,
+    pub next_since: i64,
+    pub next_since_id: String,
+    pub truncated: bool,
+    pub server_time: i64,
+}
+
+fn clamp_archive(value: Option<usize>, default: usize, max: usize) -> usize {
+    match value {
+        Some(n) if n > 0 => n.min(max),
+        _ => default,
+    }
+}
+
+async fn handle_archive(
+    headers: axum::http::HeaderMap,
+    State(state): State<ServerState>,
+    Query(query): Query<ArchiveQuery>,
+) -> Result<Json<ArchiveResponse>, (StatusCode, &'static str)> {
+    check_local(&headers, state.local_port)?;
+    let conv_limit = clamp_archive(query.limit, 50, 200);
+    let msg_limit = clamp_archive(query.messages_per_conv, 200, 500);
+    // Safety rail: one response never exceeds ~2 MB on the wire.
+    const BYTE_BUDGET: usize = 2_000_000;
+
+    let mut bytes = 0usize;
+    let mut out: Vec<ArchiveConversation> = Vec::new();
+    let mut truncated = false;
+    let mut next_since = query.since;
+    let mut next_since_id = query.since_id.clone();
+
+    // Fetch one extra row: its presence is the `truncated` signal.
+    let page = state
+        .chat_store
+        .list_conversations_since(query.since, &query.since_id, conv_limit + 1)
+        .map_err(|e| {
+            tracing::warn!("archive list failed: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "store error")
+        })?;
+    let has_more = page.len() > conv_limit;
+    if has_more {
+        truncated = true;
+    }
+    for conv in page.into_iter().take(conv_limit) {
+        if bytes >= BYTE_BUDGET {
+            truncated = true;
+            break;
+        }
+        let msgs = state
+            .chat_store
+            .get_messages_limited(&conv.id, msg_limit + 1)
+            .map_err(|e| {
+                tracing::warn!("archive messages failed: {e}");
+                (StatusCode::INTERNAL_SERVER_ERROR, "store error")
+            })?;
+        let messages_truncated = msgs.len() > msg_limit;
+        let messages: Vec<ArchiveMessage> = msgs
+            .into_iter()
+            .take(msg_limit)
+            .map(|m| {
+                bytes = bytes.saturating_add(m.content.len());
+                ArchiveMessage {
+                    id: m.id,
+                    role: m.role,
+                    content: m.content,
+                    created_at: m.created_at,
+                }
+            })
+            .collect();
+        next_since = conv.updated_at;
+        next_since_id = conv.id.clone();
+        out.push(ArchiveConversation {
+            id: conv.id,
+            title: conv.title,
+            model: conv.model,
+            provider: conv.provider,
+            is_pinned: conv.is_pinned,
+            updated_at: conv.updated_at,
+            messages,
+            messages_truncated,
+        });
+    }
+
+    let server_time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    Ok(Json(ArchiveResponse {
+        conversations: out,
+        next_since,
+        next_since_id,
+        truncated,
+        server_time,
     }))
 }
 
