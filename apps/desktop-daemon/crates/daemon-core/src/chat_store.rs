@@ -13,12 +13,15 @@
 //! Conflict resolution: last-write-wins on `updated_at`, mirroring
 //! the web app's `/api/sync/delta` semantics.
 
-use daemon_protocol::{ChatSyncArtifact, ChatSyncConversation, ChatSyncMessage, ChatSyncProject};
+use daemon_protocol::{
+    ChatSyncArtifact, ChatSyncConversation, ChatSyncKnowledge, ChatSyncMemory, ChatSyncMessage,
+    ChatSyncProject, ChatSyncSession,
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const _SCHEMA_VERSION: i64 = 2;
+const _SCHEMA_VERSION: i64 = 3;
 
 pub struct ChatStore {
     conn: Mutex<Connection>,
@@ -118,6 +121,41 @@ impl ChatStore {
                 "#,
             )
             .map_err(|e| format!("v2 migration: {e}"))?;
+        // v3 adds the local-first archive mirror (memories + knowledge +
+        // sessions pushed by the web via sync.chat.push, never Postgres).
+        // Same pattern as v2: additive tables, existing data untouched.
+        if current.unwrap_or(0) < 3 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS local_memories (
+                    id TEXT PRIMARY KEY,
+                    agent_id TEXT NOT NULL DEFAULT 'default',
+                    role TEXT NOT NULL DEFAULT 'user',
+                    content TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_memories_updated ON local_memories(updated_at);
+                CREATE TABLE IF NOT EXISTS local_knowledge (
+                    id TEXT PRIMARY KEY,
+                    name TEXT,
+                    bytes INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_knowledge_updated ON local_knowledge(updated_at);
+                CREATE TABLE IF NOT EXISTS local_sessions (
+                    id TEXT PRIMARY KEY,
+                    title TEXT,
+                    provider TEXT,
+                    model TEXT,
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_sessions_updated ON local_sessions(updated_at);
+                INSERT INTO schema_meta (key, value) VALUES ('schema_version', 3)
+                  ON CONFLICT(key) DO UPDATE SET value = MAX(value, 3);
+                "#,
+            )
+            .map_err(|e| format!("v3 migration: {e}"))?;
+        }
         }
         if current.unwrap_or(0) < 1 {
             conn.execute_batch(
@@ -404,6 +442,98 @@ impl ChatStore {
         Ok(())
     }
 
+    /// Upsert a memory snapshot (LWW on created_at-as-updated_at, content capped at 2k chars).
+    pub fn upsert_memory(&self, m: &ChatSyncMemory) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| format!("lock: {e}"))?;
+        let updated_at = m.created_at.unwrap_or(0) as i64;
+        let existing: Option<i64> = conn
+            .query_row("SELECT updated_at FROM local_memories WHERE id = ?1", [&m.id], |r| r.get(0))
+            .optional()
+            .map_err(|e| format!("read memory: {e}"))?;
+        if let Some(cur) = existing {
+            if cur > updated_at {
+                return Ok(());
+            }
+        }
+        let role = m.role.as_deref().unwrap_or("user");
+        let role = if ["user", "assistant", "system", "tool"].contains(&role) { role } else { "user" };
+        let content: String = m.content.chars().take(2000).collect();
+        conn.execute(
+            r#"INSERT INTO local_memories (id, agent_id, role, content, updated_at)
+               VALUES (?1, ?2, ?3, ?4, ?5)
+               ON CONFLICT(id) DO UPDATE SET agent_id=excluded.agent_id,
+               role=excluded.role, content=excluded.content, updated_at=excluded.updated_at"#,
+            params![
+                m.id,
+                m.agent_id.clone().unwrap_or_else(|| "default".into()),
+                role,
+                content,
+                updated_at
+            ],
+        )
+        .map_err(|e| format!("upsert memory: {e}"))?;
+        Ok(())
+    }
+
+    /// Upsert a knowledge entry (LWW, metadata only — file bytes never cross the bridge).
+    pub fn upsert_knowledge(&self, k: &ChatSyncKnowledge) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| format!("lock: {e}"))?;
+        let updated_at = k.created_at.unwrap_or(0) as i64;
+        let existing: Option<i64> = conn
+            .query_row("SELECT updated_at FROM local_knowledge WHERE id = ?1", [&k.id], |r| r.get(0))
+            .optional()
+            .map_err(|e| format!("read knowledge: {e}"))?;
+        if let Some(cur) = existing {
+            if cur > updated_at {
+                return Ok(());
+            }
+        }
+        conn.execute(
+            r#"INSERT INTO local_knowledge (id, name, bytes, updated_at)
+               VALUES (?1, ?2, ?3, ?4)
+               ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+               bytes=excluded.bytes, updated_at=excluded.updated_at"#,
+            params![
+                k.id,
+                k.name.clone().unwrap_or_else(|| "knowledge".into()),
+                k.bytes.unwrap_or(0) as i64,
+                updated_at
+            ],
+        )
+        .map_err(|e| format!("upsert knowledge: {e}"))?;
+        Ok(())
+    }
+
+    /// Upsert a session header (LWW; transcript lives in local_messages when pushed as conversations).
+    pub fn upsert_session(&self, t: &ChatSyncSession) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| format!("lock: {e}"))?;
+        let updated_at = t.created_at.unwrap_or(0) as i64;
+        let existing: Option<i64> = conn
+            .query_row("SELECT updated_at FROM local_sessions WHERE id = ?1", [&t.id], |r| r.get(0))
+            .optional()
+            .map_err(|e| format!("read session: {e}"))?;
+        if let Some(cur) = existing {
+            if cur > updated_at {
+                return Ok(());
+            }
+        }
+        conn.execute(
+            r#"INSERT INTO local_sessions (id, title, provider, model, updated_at)
+               VALUES (?1, ?2, ?3, ?4, ?5)
+               ON CONFLICT(id) DO UPDATE SET title=excluded.title, provider=excluded.provider,
+               model=excluded.model, updated_at=excluded.updated_at"#,
+            params![
+                t.id,
+                t.title.clone().unwrap_or_else(|| "PAT session".into()),
+                t.provider.clone().unwrap_or_else(|| "openrouter".into()),
+                t.model.clone().unwrap_or_else(|| "openrouter/free".into()),
+                updated_at
+            ],
+        )
+        .map_err(|e| format!("upsert session: {e}"))?;
+        Ok(())
+    }
+
     pub fn delete_conversation(&self, id: &str) -> Result<bool, String> {
         let conn = self.conn.lock().map_err(|e| format!("lock: {e}"))?;
         let n = conn
@@ -549,6 +679,70 @@ mod tests {
         };
         store.upsert_conversation(&second).unwrap();
         assert_eq!(store.count_messages().unwrap(), 1);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn archive_mirror_roundtrip_and_lww() {
+        // Local-first archive mirror: memories/knowledge/sessions persist
+        // in chats.db (never Postgres) with LWW + caps.
+        let path = temp_db();
+        let store = ChatStore::open(&path).unwrap();
+        store
+            .upsert_memory(&ChatSyncMemory {
+                id: "mem-1".into(),
+                agent_id: Some("default".into()),
+                role: Some("user".into()),
+                content: "x".repeat(5000),
+                created_at: Some(100),
+            })
+            .unwrap();
+        store
+            .upsert_knowledge(&ChatSyncKnowledge {
+                id: "k-1".into(),
+                name: Some("doc".into()),
+                bytes: Some(42),
+                created_at: Some(100),
+            })
+            .unwrap();
+        store
+            .upsert_session(&ChatSyncSession {
+                id: "s-1".into(),
+                title: Some("PAT".into()),
+                provider: Some("openrouter".into()),
+                model: Some("openrouter/free".into()),
+                created_at: Some(100),
+            })
+            .unwrap();
+        let conn = store.conn.lock().unwrap();
+        let content: String = conn
+            .query_row("SELECT content FROM local_memories WHERE id = 'mem-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(content.len(), 2000, "memory content capped at 2k chars");
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM local_knowledge WHERE id = 'k-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM local_sessions WHERE id = 's-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+        drop(conn);
+        // Stale write must not overwrite.
+        store
+            .upsert_memory(&ChatSyncMemory {
+                id: "mem-1".into(),
+                agent_id: Some("evil".into()),
+                role: Some("user".into()),
+                content: "stale".into(),
+                created_at: Some(50),
+            })
+            .unwrap();
+        let conn = store.conn.lock().unwrap();
+        let agent: String = conn
+            .query_row("SELECT agent_id FROM local_memories WHERE id = 'mem-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(agent, "default");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

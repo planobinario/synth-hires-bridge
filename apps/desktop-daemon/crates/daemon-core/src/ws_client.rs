@@ -1739,9 +1739,13 @@ impl WsClient {
                         .upsert_conversation(conversation)
                         .map_err(|e| DaemonError::Protocol(format!("store_error: {e}")))?;
                 }
-                // Opt-in extra: artifacts + projects (absent in old pushes => empty, no-op).
+                // Opt-in extra: artifacts + projects + local archive mirror
+                // (memories/knowledge/sessions; absent in old pushes => empty, no-op).
                 let mut extra_art = 0usize;
                 let mut extra_proj = 0usize;
+                let mut extra_mem = 0usize;
+                let mut extra_know = 0usize;
+                let mut extra_sess = 0usize;
                 match daemon_protocol::parse_chat_push_extra(&request.params) {
                     Ok(extra) => {
                         for a in &extra.artifacts {
@@ -1752,15 +1756,30 @@ impl WsClient {
                             self.chat_store.upsert_project(p).map_err(|e| DaemonError::Protocol(format!("store_error: {e}")))?;
                             extra_proj += 1;
                         }
+                        for m in &extra.memories {
+                            self.chat_store.upsert_memory(m).map_err(|e| DaemonError::Protocol(format!("store_error: {e}")))?;
+                            extra_mem += 1;
+                        }
+                        for k in &extra.knowledge {
+                            self.chat_store.upsert_knowledge(k).map_err(|e| DaemonError::Protocol(format!("store_error: {e}")))?;
+                            extra_know += 1;
+                        }
+                        for t in &extra.sessions {
+                            self.chat_store.upsert_session(t).map_err(|e| DaemonError::Protocol(format!("store_error: {e}")))?;
+                            extra_sess += 1;
+                        }
                     }
                     Err(e) => return self.send_error(ws, request.id, format!("bad_params: {e}")).await,
                 }
                 tracing::info!(
-                    "[chat-sync] pushed {} conversations, {} messages saved, {} artifacts, {} projects",
+                    "[chat-sync] pushed {} conversations, {} messages saved, {} artifacts, {} projects, {} memories, {} knowledge, {} sessions",
                     conversations.len(),
                     saved,
                     extra_art,
-                    extra_proj
+                    extra_proj,
+                    extra_mem,
+                    extra_know,
+                    extra_sess
                 );
                 (true, None)
             }

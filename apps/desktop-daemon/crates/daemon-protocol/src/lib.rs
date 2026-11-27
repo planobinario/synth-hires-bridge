@@ -339,11 +339,13 @@ pub fn parse_chat_push_params(
     Ok(out)
 }
 
-// ── Sync payloads: artifacts + projects (opt-in, backwards compatible) ──
+// ── Sync payloads: artifacts + projects + local archive (backwards compatible) ──
 //
 // The web pushes these alongside conversations when the user enables sync.
 // All fields defaulted so old daemons ignore them and old pushes (without
-// these arrays) still parse. New daemons persist them in ChatStore v2.
+// these arrays) still parse. New daemons persist them in ChatStore v2/v3.
+// `memories`/`knowledge`/`sessions` are the local-first archive mirror:
+// the web never writes them to Postgres, the daemon keeps them in chats.db.
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -373,6 +375,45 @@ pub struct ChatSyncProject {
     pub updated_at: Option<u64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSyncMemory {
+    pub id: String,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    pub content: String,
+    #[serde(default)]
+    pub created_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSyncKnowledge {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub bytes: Option<u64>,
+    #[serde(default)]
+    pub created_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSyncSession {
+    pub id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<u64>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatSyncExtra {
@@ -380,6 +421,14 @@ pub struct ChatSyncExtra {
     pub artifacts: Vec<ChatSyncArtifact>,
     #[serde(default)]
     pub projects: Vec<ChatSyncProject>,
+    /// Local-first archive mirror (web sends, daemon persists in chats.db).
+    /// All defaulted: old web pushes omit them (empty, no-op).
+    #[serde(default)]
+    pub memories: Vec<ChatSyncMemory>,
+    #[serde(default)]
+    pub knowledge: Vec<ChatSyncKnowledge>,
+    #[serde(default)]
+    pub sessions: Vec<ChatSyncSession>,
 }
 
 /// Parse optional `artifacts` / `projects` arrays from the same params bag.
@@ -399,6 +448,49 @@ pub fn parse_chat_push_extra(params: &serde_json::Value) -> Result<ChatSyncExtra
             match serde_json::from_value::<ChatSyncProject>(p.clone()) {
                 Ok(item) => extra.projects.push(item),
                 Err(e) => return Err(format!("invalid project entry: {e}")),
+            }
+        }
+    }
+    // Local-first archive mirror. Hard caps are defense-in-depth (the web
+    // already caps at 50/20/10); oversized pushes are rejected, not
+    // truncated, so a buggy sender is loud instead of silently lossy.
+    // Missing arrays => empty (old web pushes still parse).
+    const MAX_MEMORIES: usize = 64;
+    const MAX_KNOWLEDGE: usize = 32;
+    const MAX_SESSIONS: usize = 16;
+    if let Some(arr) = params.get("memories").and_then(|v| v.as_array()) {
+        if arr.len() > MAX_MEMORIES {
+            return Err(format!("too many memory entries: {}", arr.len()));
+        }
+        for m in arr {
+            match serde_json::from_value::<ChatSyncMemory>(m.clone()) {
+                Ok(item) if !item.id.is_empty() => extra.memories.push(item),
+                Ok(_) => return Err("invalid memory entry: empty id".to_string()),
+                Err(e) => return Err(format!("invalid memory entry: {e}")),
+            }
+        }
+    }
+    if let Some(arr) = params.get("knowledge").and_then(|v| v.as_array()) {
+        if arr.len() > MAX_KNOWLEDGE {
+            return Err(format!("too many knowledge entries: {}", arr.len()));
+        }
+        for k in arr {
+            match serde_json::from_value::<ChatSyncKnowledge>(k.clone()) {
+                Ok(item) if !item.id.is_empty() => extra.knowledge.push(item),
+                Ok(_) => return Err("invalid knowledge entry: empty id".to_string()),
+                Err(e) => return Err(format!("invalid knowledge entry: {e}")),
+            }
+        }
+    }
+    if let Some(arr) = params.get("sessions").and_then(|v| v.as_array()) {
+        if arr.len() > MAX_SESSIONS {
+            return Err(format!("too many session entries: {}", arr.len()));
+        }
+        for t in arr {
+            match serde_json::from_value::<ChatSyncSession>(t.clone()) {
+                Ok(item) if !item.id.is_empty() => extra.sessions.push(item),
+                Ok(_) => return Err("invalid session entry: empty id".to_string()),
+                Err(e) => return Err(format!("invalid session entry: {e}")),
             }
         }
     }
@@ -458,5 +550,34 @@ mod tests {
         // Missing field (older server) = empty, never an error.
         let minimal: Scopes = serde_json::from_str("{}").unwrap();
         assert!(minimal.always_allow_paths.is_empty() && minimal.capabilities.is_empty());
+    }
+
+    #[test]
+    fn chat_push_extra_parses_archive_mirror_and_stays_backwards_compatible() {
+        // New web shape: memories/knowledge/sessions ride alongside.
+        let full = serde_json::json!({
+            "conversations": [],
+            "artifacts": [],
+            "projects": [],
+            "memories": [{"id": "m1", "agentId": "default", "role": "user", "content": "hola", "createdAt": 1}],
+            "knowledge": [{"id": "k1", "name": "doc", "bytes": 10, "createdAt": 1}],
+            "sessions": [{"id": "s1", "title": "T", "provider": "openrouter", "model": "openrouter/free", "createdAt": 1}]
+        });
+        let extra = parse_chat_push_extra(&full).expect("full shape parses");
+        assert_eq!(extra.memories.len(), 1);
+        assert_eq!(extra.knowledge.len(), 1);
+        assert_eq!(extra.sessions.len(), 1);
+        assert_eq!(extra.memories[0].agent_id.as_deref(), Some("default"));
+        // Old web shape (no new arrays) => empty, never an error.
+        let old = serde_json::json!({"conversations": []});
+        let extra = parse_chat_push_extra(&old).expect("old shape parses");
+        assert!(extra.memories.is_empty() && extra.knowledge.is_empty() && extra.sessions.is_empty());
+        assert!(extra.artifacts.is_empty() && extra.projects.is_empty());
+        // Defense in depth: oversized pushes are loud, not silently lossy.
+        let big_mem: Vec<_> = (0..65).map(|i| serde_json::json!({"id": format!("m{i}"), "content": "x"})).collect();
+        let evil = serde_json::json!({"conversations": [], "memories": big_mem});
+        assert!(parse_chat_push_extra(&evil).is_err());
+        let evil_id = serde_json::json!({"conversations": [], "memories": [{"id": "", "content": "x"}]});
+        assert!(parse_chat_push_extra(&evil_id).is_err());
     }
 }
