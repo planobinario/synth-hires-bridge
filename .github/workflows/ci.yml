@@ -24,7 +24,12 @@ jobs:
         # same commit passed on windows/macos.
         os: [windows-latest, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # 40: el perfil single-thread + una caché fría (los runs cancelados no
+    # guardan caché) compilan los binarios de test de eframe/chromiumoxide
+    # en ~15-20 min en ubuntu. El timeout mata el job sin diagnóstico;
+    # el step de lib lleva su propio timeout para fallar rápido y dejar
+    # correr el debug (dmesg) dentro del job.
+    timeout-minutes: 40
     env:
       CARGO_NET_RETRY: 10
       CARGO_BUILD_JOBS: 2
@@ -61,6 +66,7 @@ jobs:
       # after memory_store, while windows/macos passed the same commit).
       # Slower by ~1min, green instead of reaped.
       - name: cargo test (lib, network-probe excluded)
+        timeout-minutes: 30
         run: cargo test --profile ci --lib -- --test-threads=1 --skip proc_ops::tests::probe_detects_open_and_closed_ports
       - name: cargo test (integration)
         run: cargo test --profile ci --test windows_semantics -- --test-threads=2
