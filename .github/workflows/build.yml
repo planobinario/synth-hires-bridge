@@ -24,16 +24,16 @@ jobs:
       matrix:
         include:
           # Windows x64 — two feature variants (user / system install layout)
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-pc-windows-gnu
             extra_features: ""
             artifact: synth-hires-bridge-windows-x64-user.exe
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-pc-windows-gnu
             extra_features: "system-install"
             artifact: synth-hires-bridge-windows-x64-system.exe
           # Linux x64 + ARM64
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             extra_features: ""
             artifact: synth-hires-bridge-linux-x64
@@ -105,7 +105,7 @@ jobs:
   # ── 2. Linux packaging: .deb x64/arm64, .rpm x64/arm64, AppImage x64 ──────
   package-linux:
     needs: binaries
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Extract version
@@ -324,7 +324,7 @@ jobs:
 
   # ── 4. NixOS build (flake) ────────────────────────────────────────────────
   nix-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v27
@@ -373,7 +373,7 @@ jobs:
   # ── 5. Publish: tag release or rolling `edge` ─────────────────────────────
   publish:
     needs: [binaries, package-linux, package-linux-arm, macos-universal, nix-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -436,7 +436,7 @@ jobs:
   # PREVIOUS edge asset (race between upload and docker build on main).
   docker:
     needs: [publish]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
