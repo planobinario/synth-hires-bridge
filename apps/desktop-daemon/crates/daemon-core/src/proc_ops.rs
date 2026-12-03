@@ -145,11 +145,11 @@ impl LogRing {
         match self.inner.lock() {
             Ok(ring) => {
                 let total = ring.total;
-                let skip = start.unwrap_or(0).min(total) as usize;
+                let first_retained = total.saturating_sub(ring.lines.len() as u64);
+                let skip = start.unwrap_or(0).min(total).saturating_sub(first_retained) as usize;
                 let collected: Vec<String> = ring
                     .lines
                     .iter()
-                    .skip((total as usize).saturating_sub(ring.lines.len()))
                     .skip(skip)
                     .take(max)
                     .cloned()
@@ -651,6 +651,20 @@ mod tests {
         };
         assert!(!running, "an exited process must not remain running");
         assert_eq!(exit_code, Some(0));
+    }
+
+    #[test]
+    fn log_offsets_remain_absolute_after_ring_eviction() {
+        let ring = LogRing::default();
+        for i in 0..(RING_CAPACITY + 3) {
+            ring.push(i.to_string());
+        }
+        let (old, total) = ring.read(Some(0), Some(2));
+        assert_eq!(total, (RING_CAPACITY + 3) as u64);
+        assert_eq!(old, vec!["3", "4"]);
+        let (middle, _) = ring.read(Some(5), Some(2));
+        assert_eq!(middle, vec!["5", "6"]);
+        assert!(ring.read(Some(total), Some(2)).0.is_empty());
     }
 
     #[tokio::test]
