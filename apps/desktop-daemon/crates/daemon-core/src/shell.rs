@@ -407,7 +407,7 @@ async fn terminate_child(child: &mut tokio::process::Child) {
             // grandchildren included. Fallback TERM to the direct pid keeps
             // containment if the group kill raced an exited leader.
             let _ = Command::new("kill")
-                .args(["-TERM", &format!("-{pid}")])
+                .args(["-TERM", "--", &format!("-{pid}")])
                 .status()
                 .await;
             let _ = Command::new("kill")
@@ -432,7 +432,7 @@ async fn terminate_child(child: &mut tokio::process::Child) {
         #[cfg(unix)]
         {
             let _ = Command::new("kill")
-                .args(["-KILL", &format!("-{pid}")])
+                .args(["-KILL", "--", &format!("-{pid}")])
                 .status()
                 .await;
         }

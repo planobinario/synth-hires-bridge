@@ -465,7 +465,9 @@ async fn monitor(
             if let Some(pid) = child.id() {
                 #[cfg(unix)]
                 let _ = tokio::process::Command::new("kill")
-                    .args(["-TERM", &format!("-{pid}")])
+                    // procps kill parses a bare negative PID as an option;
+                    // terminate option parsing before the process group ID.
+                    .args(["-TERM", "--", &format!("-{pid}")])
                     .status()
                     .await;
                 #[cfg(not(unix))]
@@ -479,7 +481,7 @@ async fn monitor(
                     if let Some(pid) = child.id() {
                         #[cfg(unix)]
                         let _ = tokio::process::Command::new("kill")
-                            .args(["-KILL", &format!("-{pid}")])
+                            .args(["-KILL", "--", &format!("-{pid}")])
                             .status()
                             .await;
                         #[cfg(not(unix))]
