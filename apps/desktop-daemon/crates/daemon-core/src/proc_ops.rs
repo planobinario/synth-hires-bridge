@@ -290,20 +290,6 @@ impl ProcEngine {
         let handle_cancel = cancel.clone();
         let cmd_for_task = command.clone();
         let args_for_task = args.clone();
-        tokio::spawn(async move {
-            monitor(
-                id,
-                child,
-                handle_state,
-                handle_logs,
-                handle_cancel,
-                procs,
-                cmd_for_task,
-                args_for_task,
-            )
-            .await;
-        });
-
         // Seed the shared registry so the process is visible (and killable)
         // in the desktop UI from birth.
         record_global_task(TaskState {
@@ -328,6 +314,22 @@ impl ProcEngine {
                 cancel,
             },
         );
+        drop(map);
+        // Publish the handle before starting the monitor: a short-lived
+        // child can otherwise exit before its entry exists in the registry.
+        tokio::spawn(async move {
+            monitor(
+                id,
+                child,
+                handle_state,
+                handle_logs,
+                handle_cancel,
+                procs,
+                cmd_for_task,
+                args_for_task,
+            )
+            .await;
+        });
         Ok(ProcResultPayload::Start { id })
     }
 
@@ -498,7 +500,10 @@ async fn monitor(
         },
     };
     *state.lock().await = status.clone();
-    if let Ok(mut map) = procs.try_lock() {
+    {
+        // A concurrent list/logs/wait call can hold this mutex. Skipping
+        // the update would leave an exited process permanently "running".
+        let mut map = procs.lock().await;
         if let Some(handle) = map.get_mut(&id) {
             handle.state = status.clone();
         }
@@ -617,6 +622,35 @@ mod tests {
             panic!("wait expected")
         };
         assert!(!running, "killed process must not keep running");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn exit_is_recorded_even_when_process_registry_is_busy() {
+        let engine = engine();
+        let ProcResultPayload::Start { id } = engine
+            .execute(ProcOp::Start {
+                cwd: tmp_cwd("busy-registry"),
+                command: "sh".into(),
+                args: vec!["-c".into(), "sleep 0.2".into()],
+            })
+            .await
+            .unwrap()
+        else {
+            panic!("start expected")
+        };
+        let guard = engine.procs.lock().await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        drop(guard);
+        let ProcResultPayload::Wait { running, exit_code, .. } = engine
+            .execute(ProcOp::Wait { id, timeout_ms: Some(5_000) })
+            .await
+            .unwrap()
+        else {
+            panic!("wait expected")
+        };
+        assert!(!running, "an exited process must not remain running");
+        assert_eq!(exit_code, Some(0));
     }
 
     #[tokio::test]

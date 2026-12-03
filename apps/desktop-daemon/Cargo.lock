@@ -1519,7 +1519,7 @@ dependencies = [
 
 [[package]]
 name = "daemon-core"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "aes-gcm",
  "ast-grep-core",
@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "daemon-protocol"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "rand 0.8.7",
  "serde",
@@ -5617,7 +5617,7 @@ dependencies = [
 
 [[package]]
 name = "synthhires-bridge"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "axum",
  "chrono",
