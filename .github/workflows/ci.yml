@@ -52,14 +52,10 @@ jobs:
         run: cargo check --bin synth-hires-bridge
       # CI debugging profile: `-C debuginfo=0` slashes the link-time RAM
       # peak of the test binaries; threads capped at 2.
-      # NOTE on the ubuntu deaths (8 in a row): they land at RANDOM points
-      # — during linking, during compilation, and once 250ms into test
-      # execution — on TWO different images, with and without debuginfo,
-      # full suite AND lib-only, while windows/macos pass the same commits.
-      # The only surviving correlation: ubuntu is always the LONGEST job of
-      # the run, and GitHub cancels in-flight jobs when an account crosses
-      # its Actions spending limit. Check account billing before blaming
-      # the code (needs `gh auth refresh -s user` to read the API).
+      # Some historical Ubuntu failures reported a runner shutdown while
+      # proc_ops::tests::signal_stops_a_running_process was running. On
+      # procps, a negative group ID must follow `--`; the daemon's group
+      # signalling now does that. Keep this test in the normal suite.
       # Single thread on purpose: the lib binary links eframe + chromiumoxide
       # and parallel pty/shell/sqlite suites spike RAM past what the hosted
       # ubuntu runner survives (reclaim mid-run on 2026-11-26, always right
