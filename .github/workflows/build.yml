@@ -99,6 +99,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: ${{ matrix.artifact }}
           path: apps/desktop-daemon/${{ matrix.artifact }}
 
@@ -230,6 +231,7 @@ jobs:
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: linux-packages
           path: |
             synth-hires-bridge-linux-x64.deb
@@ -298,6 +300,7 @@ jobs:
       - name: Upload ARM64 rpm
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: linux-packages-arm64-rpm
           path: synth-hires-bridge-linux-arm64.rpm
 
@@ -319,6 +322,7 @@ jobs:
           lipo -info synth-hires-bridge-macos
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: synth-hires-bridge-macos
           path: synth-hires-bridge-macos
 
@@ -367,6 +371,7 @@ jobs:
           file nix_out/synth-hires-bridge-nixos
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: synth-hires-bridge-nixos
           path: nix_out/synth-hires-bridge-nixos
 
